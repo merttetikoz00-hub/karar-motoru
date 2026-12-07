@@ -1,0 +1,6 @@
+yfinance>=1.0
+curl_cffi
+pandas
+numpy
+streamlit
+plotly
