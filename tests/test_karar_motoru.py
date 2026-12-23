@@ -200,3 +200,24 @@ def test_signal_end_to_end(ticker, market):
 def test_unknown_ticker_does_not_crash():
     r = signals.analyze_ticker("BOYLEBIRHISSEYOK", "BIST", 20)
     assert "error" in r
+
+
+def test_sabah_ozeti_acik_seans_mumunu_atar():
+    import seviyeler
+    px = pd.DataFrame({"Close": [1.0, 2.0]}, index=pd.to_datetime(["2026-12-22", "2026-12-23"]))
+    tz = "Europe/Istanbul"
+    assert len(seviyeler.kapanmis_mumlar(px, pd.Timestamp("2026-12-23 11:00", tz=tz))) == 1
+    assert len(seviyeler.kapanmis_mumlar(px, pd.Timestamp("2026-12-23 19:00", tz=tz))) == 2
+    assert len(seviyeler.kapanmis_mumlar(px, pd.Timestamp("2026-12-24 08:00", tz=tz))) == 2
+
+
+def test_seviye_stop_alis_bolgesinin_altinda():
+    import seviyeler
+    rng = np.random.default_rng(3)
+    c = 100 * np.exp(np.cumsum(rng.normal(0.0005, 0.02, 900)))
+    px = pd.DataFrame({"Open": c, "High": c * 1.01, "Low": c * 0.99, "Close": c, "Volume": 1e6},
+                      index=pd.bdate_range("2022-01-03", periods=900))
+    adaylar = [r for n in range(300, 900, 10) if (r := seviyeler.seviye("X", px.iloc[:n])) and r["aday"]]
+    assert adaylar
+    for r in adaylar:
+        assert r["stop"] < r["alis_alt"] < r["alis_ust"] and r["fiyat"] > r["alis_alt"] and r["risk%"] > 0
