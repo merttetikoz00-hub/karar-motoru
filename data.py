@@ -21,7 +21,9 @@ class _YahooSession(curl_requests.Session):
                                *args, **kwargs)
 
 
-_SESSION = _YahooSession(impersonate="chrome")
+# Yeni Chrome/Firefox profillerinin güvenli bağlantı açılış paketi büyük olduğu için bazı ağlarda takılıp zaman
+# aşımına uğruyor; chrome110 profili küçük paket gönderir ve sorunsuz bağlanır.
+_SESSION = _YahooSession(impersonate="chrome110")
 
 
 def _ticker(symbol: str) -> yf.Ticker:
@@ -84,13 +86,33 @@ def disk_cache(ttl_hours: float):
     return deco
 
 
-@disk_cache(ttl_hours=6)
-def get_prices(symbol: str, period: str = "max") -> pd.DataFrame:
+def _gunluk(symbol: str, period: str) -> pd.DataFrame:
     df = _ticker(symbol).history(period=period, auto_adjust=True)
     if df is None or df.empty:
         return pd.DataFrame()
-    df.index = pd.to_datetime(df.index).tz_localize(None)
+    df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
     return df[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
+
+
+def son_gunu_ekle(df: pd.DataFrame, son: pd.DataFrame) -> pd.DataFrame:
+    """`son` içindeki, df'nin son gününden yeni mumları ekler."""
+    yeni = son[son.index > df.index[-1]] if len(son) else son
+    return pd.concat([df, yeni]) if len(yeni) else df
+
+
+@disk_cache(ttl_hours=6)
+def get_prices(symbol: str, period: str = "max") -> pd.DataFrame:
+    df = _gunluk(symbol, period)
+    # Yahoo gece yarısından sonra son günün mumunu geçici olarak boş döndürüyor; tek günlük sorguda değer var
+    if len(df) and df.index[-1].date() < pd.Timestamp.now(tz="Europe/Istanbul").date():
+        df = son_gunu_ekle(df, _gunluk(symbol, "1d"))
+    return df
+
+
+@disk_cache(ttl_hours=0.25)
+def guncel_fiyat(symbol: str) -> pd.DataFrame:
+    """Son 5 yıl, en çok 15 dakikalık. Sabah özeti ve portföy ekranı aynı indirmeyi paylaşır."""
+    return get_prices.__wrapped__(symbol, period="5y")
 
 
 @disk_cache(ttl_hours=24)

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 import structure
-from data import BIST_DEFAULT, get_prices, yf_symbol
+from data import BIST_DEFAULT, get_prices, guncel_fiyat, yf_symbol
 
 RECENT, BUF, MAX_BARS, YEARS = 10, 0.25, 60, 8
 
@@ -28,7 +28,7 @@ def atr_series(px, n=14):
 def kapanmis_mumlar(px, now=None):
     """Seans sürerken bugünün mumu kesinleşmemiştir; kırılım kapanışla ölçüldüğü için onu dışarıda bırak."""
     now = now if now is not None else pd.Timestamp.now(tz="Europe/Istanbul")
-    acik = now.hour * 60 + now.minute < 18 * 60 + 30
+    acik = now.hour * 60 + now.minute < 18 * 60 + 45
     if len(px) and acik and px.index[-1].date() == now.date():
         return px.iloc[:-1]
     return px
@@ -51,11 +51,14 @@ def seviye(tk, px):
 
 
 def tara(tickers=BIST_DEFAULT):
-    """Disk önbelleğini atlayıp güncel fiyatla tarar. (adaylar, verisi alınamayanlar, en son veri tarihi)"""
+    """Güncel fiyatla tarar. (adaylar, verisi alınamayanlar, en son veri tarihi)"""
     rows, eksik = [], []
     for tk in tickers:
+        if not rows and len(eksik) >= 3:  # Yahoo'ya hiç ulaşılamıyor; kullanıcıyı bekletme
+            eksik.append(tk)
+            continue
         try:
-            px = kapanmis_mumlar(get_prices.__wrapped__(yf_symbol(tk, "BIST"), period="5y"))
+            px = kapanmis_mumlar(guncel_fiyat(yf_symbol(tk, "BIST")))
             r = seviye(tk, px) if len(px) >= 250 else None
         except Exception:
             r = None

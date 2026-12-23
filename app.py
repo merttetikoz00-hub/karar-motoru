@@ -8,6 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import ekstre
 import gurus
 import seviyeler
 import signals
@@ -46,6 +47,10 @@ def sabah_taramasi():
     return seviyeler.tara()
 
 
+def tl(v: float) -> str:
+    return f"{v:,.2f}".translate(str.maketrans(",.", ".,"))
+
+
 def sabah_ozeti():
     st.subheader("☀️ BIST alış ve stop seviyeleri")
     adaylar, eksik, tarih = sabah_taramasi()
@@ -55,7 +60,6 @@ def sabah_ozeti():
         st.caption(f"{tarih:%d.%m.%Y} kapanışına göre · {len(BIST_DEFAULT) - len(eksik)} hisse tarandı")
         if not adaylar:
             st.info("Şu an grafik AL sinyali veren hisse yok.")
-    tl = lambda v: f"{v:,.2f}".replace(",", " ").replace(".", ",")
     for r in adaylar:
         with st.container(border=True):
             uzak = (r["fiyat"] / r["alis_ust"] - 1) * 100
@@ -74,8 +78,113 @@ def sabah_ozeti():
                "anlamlı biçimde iyi sonuç vermedi. Seviyeleri risk sınırlamak için kullanın.")
 
 
-if st.radio("Görünüm", ["☀️ Sabah özeti", "Detaylı analiz"], horizontal=True, label_visibility="collapsed") != "Detaylı analiz":
-    sabah_ozeti()
+# ---------------- Ekstre / fotoğraf ile portföy incelemesi ----------------
+@st.cache_data(ttl=3600, show_spinner="E-postanızda Midas ekstresi aranıyor…")
+def mail_ekstresi():
+    return ekstre.mailden(_secret("GMAIL_ADRES"), _secret("GMAIL_UYGULAMA_SIFRESI"))
+
+
+@st.cache_data(ttl=3600, show_spinner="Dosya okunuyor…", max_entries=5)
+def dosya_ekstresi(b: bytes, pdf: bool):
+    return ekstre.pdften(b) if pdf else ekstre.fotodan(b)
+
+
+@st.cache_data(ttl=1800, show_spinner="Güncel fiyatlarla inceleniyor…", max_entries=10)
+def ekstre_incele(poz: pd.DataFrame, nakit: float):
+    return ekstre.incele(poz, nakit)
+
+
+def portfoy_ekrani():
+    st.subheader("💼 Portföyüm")
+    mail_var = bool(_secret("GMAIL_ADRES") and _secret("GMAIL_UYGULAMA_SIFRESI"))
+    # Posta kutusuna yalnızca site gerçek bir şifreyle korunuyorsa erişilir
+    korumali = bool(_pw) and _pw not in ("BURAYA-SIFRENIZI-YAZIN", "buraya-kendi-sifreniz")
+    kaynak = st.radio("Kaynak", ["📧 E-postam", "📷 Fotoğraf / PDF"], horizontal=True, label_visibility="collapsed",
+                      index=0 if mail_var and korumali else 1)
+    veri, foto = None, False
+    if kaynak.startswith("📧"):
+        if not korumali:
+            st.warning("E-posta bağlantısı için önce Secrets'ta kendinize ait bir **APP_PASSWORD** belirleyin.")
+        elif not mail_var:
+            st.info("E-posta henüz bağlı değil. Streamlit'te **Manage app → ⋮ → Settings → Secrets** kutusuna "
+                    "`GMAIL_ADRES` ve `GMAIL_UYGULAMA_SIFRESI` satırlarını ekleyin (KURULUM.md).")
+        else:
+            if st.button("E-postayı yeniden tara", use_container_width=True):
+                mail_ekstresi.clear()
+            try:
+                veri = mail_ekstresi()
+            except LookupError as e:
+                st.info(str(e))
+            except Exception:
+                st.error("E-postaya bağlanılamadı. Adresi ve Gmail **uygulama şifresini** kontrol edin.")
+    else:
+        up = st.file_uploader("Ekstre PDF'i, ekstre fotoğrafı ya da Midas ekran görüntüsü", type=["pdf", "png", "jpg", "jpeg"])
+        if up is not None:
+            pdf = up.name.lower().endswith(".pdf")
+            foto = not pdf
+            try:
+                veri = dosya_ekstresi(up.getvalue(), pdf)
+            except Exception:
+                st.error("Dosya okunamadı. Daha net bir fotoğraf ya da ekstrenin PDF halini deneyin.")
+    if veri is None:
+        return
+    if not len(veri["poz"]):
+        st.warning("Bu dosyada hisse satırı bulunamadı. Aşağıdaki tabloya elle ekleyebilirsiniz.")
+    if veri["tarih"]:
+        yas = (pd.Timestamp.now(tz="Europe/Istanbul").date() - veri["tarih"]).days
+        st.caption(f"Ekstre tarihi: {veri['tarih']:%d.%m.%Y}")
+        if yas > 7:
+            st.warning(f"Bu ekstre **{yas} gün önceye** ait; sonraki alım satımlarınız içinde yok. "
+                       "Midas uygulamasından yeni ekstre isteyin ya da tabloyu düzeltin.")
+    if foto:
+        st.warning("Fotoğraftan okunan rakamlar hatalı olabilir. Devam etmeden aşağıdaki tabloyu kontrol edin.")
+    with st.expander("Pozisyonları düzelt", expanded=foto or not len(veri["poz"])):
+        poz = st.data_editor(veri["poz"], num_rows="dynamic", hide_index=True, use_container_width=True, key="ekstre_poz")
+        nakit = st.number_input("Nakit (TL)", value=float(veri["nakit"]), min_value=0.0, step=100.0)
+    if not len(poz.dropna(subset=["Sembol"])):
+        return
+    if veri["toplam"]:
+        okunan = float(veri["poz"]["Değer"].sum()) + veri["nakit"]
+        if abs(okunan / veri["toplam"] - 1) > 0.01:
+            st.info(f"Satırların toplamı ({tl(okunan)} TL) ekstrede yazan toplamla ({tl(veri['toplam'])} TL) tutmuyor. "
+                    "Burada satırlar esas alındı; toplamı Midas uygulamasıyla karşılaştırın.")
+    z = ekstre_incele(poz, nakit)
+    d = z["tablo"]
+    st.metric("Tahmini toplam", f"{tl(z['toplam'])} TL")
+    dagilim = d.groupby("Tür")["Değer (TL)"].sum()
+    if nakit:
+        dagilim["Nakit"] = nakit
+    st.caption(" · ".join(f"{k} %{v / z['toplam'] * 100:.0f}" for k, v in dagilim.sort_values(ascending=False).items() if z["toplam"]))
+    st.markdown("#### Öne çıkanlar")
+    for n in z["notlar"]:
+        st.markdown("- " + n)
+    st.markdown("#### Hisselerim")
+    for r in d[d["Tür"].str.endswith("hissesi")].to_dict("records"):
+        with st.container(border=True):
+            fiyat = f" · {tl(r['Fiyat'])}" if pd.notna(r["Fiyat"]) else ""
+            kz = f" · K/Z %{r['K/Z'] * 100:+.0f}" if pd.notna(r["K/Z"]) else ""
+            st.markdown(f"**{r['Sembol']}**{fiyat}  \n{r['Durum']}{kz}"
+                        + (f" · Pay %{r['Pay'] * 100:.1f}" if pd.notna(r["Pay"]) else ""))
+            if pd.notna(r["Stop"]):
+                kayip = f" (inerse ≈ {tl(r['Stop kaybı'])} TL kayıp)" if pd.notna(r["Stop kaybı"]) else ""
+                st.markdown(f"**Stop:** :red[**{tl(r['Stop'])}**]{kayip}")
+    diger = d[~d["Tür"].str.endswith("hissesi")]
+    if len(diger):
+        st.markdown("#### Fonlar ve diğerleri")
+        st.caption("Güncel fiyat kaynağı olmadığı için okunan belgedeki değerler gösterilir; grafik analizi yapılmaz.")
+        st.dataframe(diger[["Sembol", "Tür", "Değer (TL)", "Pay", "K/Z"]], hide_index=True, use_container_width=True,
+                     column_config={"Değer (TL)": st.column_config.NumberColumn(format="%.0f"),
+                                    "Pay": st.column_config.NumberColumn(format="percent"),
+                                    "K/Z": st.column_config.NumberColumn(format="percent")})
+    st.caption("Bunlar kurallara dayalı otomatik gözlemlerdir, yatırım tavsiyesi değildir.")
+
+
+gorunum = st.radio("Görünüm", ["☀️ Sabah özeti", "💼 Portföyüm", "Detaylı analiz"], horizontal=True, label_visibility="collapsed")
+if gorunum != "Detaylı analiz":
+    if gorunum.startswith("💼"):
+        portfoy_ekrani()
+    else:
+        sabah_ozeti()
     st.stop()
 
 st.warning(

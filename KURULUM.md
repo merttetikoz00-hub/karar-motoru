@@ -54,3 +54,18 @@ bilgisayarınızın açık olması gerekmez.
 - **Yahoo Finance** bulut sunucularını zaman zaman sınırlayabiliyor; tablo boş gelirse birkaç dakika sonra
   **Taramayı çalıştır**'a tekrar basın.
 - **Güncelleme:** Kodda değişiklik olursa GitHub'daki dosyayı aynı yolla yeniden yükleyin; site kendiliğinden yenilenir.
+
+## E-postadaki Midas ekstresini bağlama (isteğe bağlı)
+
+1. Google hesabınızda **2 Adımlı Doğrulama** açık olmalı.
+2. https://myaccount.google.com/apppasswords adresinde "Karar Motoru" adıyla bir **uygulama şifresi** oluşturun.
+3. Streamlit'te **Manage app → ⋮ → Settings → Secrets** kutusuna ekleyip kaydedin (GitHub'a yazmayın):
+
+   ```toml
+   GMAIL_ADRES = "adresiniz@gmail.com"
+   GMAIL_UYGULAMA_SIFRESI = "16 harfli şifre"
+   ```
+
+Uygulama yalnızca Midas'tan gelen "Ekstren hazır" postalarını arar ve posta kutusunu salt okunur açar. Ancak uygulama
+şifresi teknik olarak bütün posta kutusuna erişim verir; istediğinizde aynı Google sayfasından silebilirsiniz.
+Bağlamak istemezseniz **Portföyüm → Fotoğraf / PDF** ile aynı incelemeyi yapabilirsiniz.
