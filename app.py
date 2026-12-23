@@ -1,6 +1,7 @@
 """Karar Motoru — Streamlit arayüzü.  Çalıştırma:  streamlit run app.py"""
 from __future__ import annotations
 
+import html
 import os
 
 import numpy as np
@@ -14,7 +15,25 @@ import seviyeler
 import signals
 from data import BIST_DEFAULT, US_DEFAULT
 
-st.set_page_config(page_title="Karar Motoru", layout="wide")
+st.set_page_config(page_title="Karar Motoru", page_icon="📈", layout="wide")
+st.markdown("""<style>
+.block-container {max-width: 1100px; padding-top: 4.5rem; padding-bottom: 3rem;}
+[data-testid="stMetric"] {background: #141a22; border: 1px solid #232c38; border-radius: 14px; padding: 12px 16px;}
+.km-grid {display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px;}
+.km-card {background: #141a22; border: 1px solid #232c38; border-radius: 16px; padding: 16px 18px;}
+.km-row {display: flex; justify-content: space-between; align-items: center; gap: 10px;}
+.km-name {font-size: 1.25rem; font-weight: 700;}
+.km-price {font-size: 1.15rem; font-weight: 600;}
+.km-pill {font-size: .8rem; font-weight: 600; border-radius: 99px; padding: 3px 10px;}
+.km-ok {color: #4ade80; background: #4ade8020;}
+.km-wait {color: #fbbf24; background: #fbbf2420;}
+.km-bad {color: #f87171; background: #f8717120;}
+.km-box {display: grid; grid-template-columns: 3fr 2fr; gap: 10px; margin: 14px 0 10px;}
+.km-label {color: #9aa7b4; font-size: .8rem;}
+.km-buy {color: #4ade80; font-weight: 700;}
+.km-stop {color: #f87171; font-weight: 700;}
+.km-note {color: #9aa7b4; font-size: .8rem;}
+</style>""", unsafe_allow_html=True)
 PORTFOLIO_FILE = os.path.join(os.path.dirname(__file__), "portfoy.csv")
 
 
@@ -38,7 +57,7 @@ if _pw and not st.session_state.get("authed"):
         else:
             st.error("Şifre yanlış.")
     st.stop()
-SIGNAL_COLORS = {"AL": "#1a7f37", "SAT": "#cf222e", "BEKLE": "#9a6700", "VERİ YOK": "#6e7781"}
+SIGNAL_COLORS = {"AL": "#4ade80", "SAT": "#f87171", "BEKLE": "#fbbf24", "VERİ YOK": "#9aa7b4"}
 
 
 # ---------------- Sabah özeti (telefon için; uzun taramayı beklemeden açılır) ----------------
@@ -52,7 +71,7 @@ def tl(v: float) -> str:
 
 
 def sabah_ozeti():
-    st.subheader("☀️ BIST alış ve stop seviyeleri")
+    st.subheader("Bugünün BIST sinyalleri")
     adaylar, eksik, tarih = sabah_taramasi()
     if tarih is None:
         st.error("Fiyatlar alınamadı. Birkaç dakika sonra **Yenile**'ye basın.")
@@ -60,15 +79,27 @@ def sabah_ozeti():
         st.caption(f"{tarih:%d.%m.%Y} kapanışına göre · {len(BIST_DEFAULT) - len(eksik)} hisse tarandı")
         if not adaylar:
             st.info("Şu an grafik AL sinyali veren hisse yok.")
+    kartlar = []
     for r in adaylar:
-        with st.container(border=True):
-            uzak = (r["fiyat"] / r["alis_ust"] - 1) * 100
-            durum = "🟢 Alış bölgesinde" if r["bolgede"] else f"🟡 Bölgenin %{uzak:.0f} üstünde, geri çekilme bekle"
-            gun = "son kapanışta" if r["gun"] == 0 else f"{r['gun']} işlem günü önce"
-            st.markdown(f"#### {r['hisse']} · {tl(r['fiyat'])} TL\n{durum}")
-            st.markdown(f"**Alış:** {tl(r['alis_alt'])} – {tl(r['alis_ust'])}  \n"
-                        f"**Stop:** :red[**{tl(r['stop'])}**] (risk %{r['risk%']:.0f})")
-            st.caption(f"{r['olay'].split()[-1]}, {gun}" + ("" if r["ma200_ustu"] else " · ⚠️ 200 günlük ortalamanın altında"))
+        uzak = (r["fiyat"] / r["alis_ust"] - 1) * 100
+        durum = ('<span class="km-pill km-ok">Alış bölgesinde</span>' if r["bolgede"] else
+                 '<span class="km-pill km-wait">Geri çekilme bekle</span>')
+        notlar = [r["olay"].split()[-1], "son kapanışta" if r["gun"] == 0 else f"{r['gun']} işlem günü önce"]
+        if not r["bolgede"]:
+            notlar.append(f"bölgenin %{uzak:.0f} üstünde")
+        if not r["ma200_ustu"]:
+            notlar.append("⚠️ 200 günlük ortalamanın altında")
+        kartlar.append(
+            f'<div class="km-card"><div class="km-row"><span class="km-name">{r["hisse"]}</span>'
+            f'<span class="km-price">{tl(r["fiyat"])} TL</span></div><div style="margin-top:8px">{durum}</div>'
+            f'<div class="km-box"><div><div class="km-label">Alış bölgesi</div>'
+            f'<div class="km-buy">{tl(r["alis_alt"])} – {tl(r["alis_ust"])}</div></div>'
+            f'<div><div class="km-label">Stop (risk %{r["risk%"]:.0f})</div>'
+            f'<div class="km-stop">{tl(r["stop"])}</div></div></div>'
+            f'<div class="km-note">{" · ".join(notlar)}</div></div>')
+    if kartlar:
+        st.markdown(f'<div class="km-grid">{"".join(kartlar)}</div>', unsafe_allow_html=True)
+        st.write("")
     if tarih is not None and eksik:
         st.caption("Verisi alınamayan: " + ", ".join(eksik))
     if st.button("Yenile", use_container_width=True):
@@ -76,6 +107,140 @@ def sabah_ozeti():
         st.rerun()
     st.caption("Yatırım tavsiyesi değildir. 8 yıllık testte bu sinyaller, aynı hisselere rastgele günde girmekten "
                "anlamlı biçimde iyi sonuç vermedi. Seviyeleri risk sınırlamak için kullanın.")
+
+
+for _k in list(st.session_state):
+    if str(_k).startswith("ayar_"):
+        st.session_state[_k] = st.session_state[_k]
+sayfa = st.segmented_control("Sayfa", ["Bugün", "Portföyüm", "Analiz"], default="Bugün",
+                             label_visibility="collapsed") or "Bugün"
+if sayfa == "Bugün":
+    sabah_ozeti()
+    st.stop()
+
+st.caption("Karar destek aracıdır, yatırım tavsiyesi değildir. Geçmiş sonuçlar geleceği garanti etmez.")
+
+# ---------------- Kenar çubuğu ----------------
+st.session_state.setdefault("ayar_piyasa", "BIST")
+st.session_state.setdefault("ayar_ufuk", 20)
+st.session_state.setdefault("ayar_13f", True)
+st.session_state.setdefault("ayar_tf", "Günlük")
+with st.sidebar:
+    st.header("Ayarlar")
+    market = st.radio("Piyasa", ["BIST", "ABD"], horizontal=True, key="ayar_piyasa")
+    st.session_state.setdefault(f"ayar_hisse_{market}", ", ".join(BIST_DEFAULT if market == "BIST" else US_DEFAULT))
+    run = st.button("Taramayı çalıştır", type="primary", use_container_width=True)
+    with st.expander("Gelişmiş ayarlar"):
+        tickers_txt = st.text_area("Hisseler (virgülle)", height=140, key=f"ayar_hisse_{market}")
+        horizon = st.select_slider("Tahmin ufku (işlem günü)", [5, 10, 20, 60, 120], key="ayar_ufuk")
+        use_13f = market == "ABD" and st.checkbox(
+            "Ünlü fonların portföylerini kullan", key="ayar_13f",
+            help="Berkshire, Pershing Square, Appaloosa vb. fonların SEC'e bildirdiği son portföyler (13F).")
+        tf = st.radio("Grafik zaman dilimi", ["Günlük", "Haftalık"], horizontal=True, key="ayar_tf")
+        st.session_state.setdefault(f"ayar_swing_{tf}", 5 if tf == "Günlük" else 3)
+        swing_n = st.select_slider("Swing büyüklüğü (mum)", [2, 3, 5, 8, 10], key=f"ayar_swing_{tf}",
+                                   help="Küçük değer daha çok ama gürültülü sinyal, büyük değer daha az ama önemli kırılım verir.")
+    st.caption("Veri: Yahoo Finance, SEC EDGAR")
+
+tickers = [t.strip().upper() for t in tickers_txt.replace("\n", ",").split(",") if t.strip()]
+
+
+@st.cache_data(ttl=3600 * 24 * 7, show_spinner=False)
+def load_portfolios() -> dict:
+    out = {}
+    for fund, cik in gurus.SUPERINVESTORS.items():
+        try:
+            out[fund] = gurus.latest_13f(cik)
+        except Exception as e:  # ağ / SEC hatası
+            out[fund] = {"date": None, "holdings": {}, "error": str(e)}
+    return out
+
+
+@st.cache_data(ttl=3600 * 6, show_spinner=False)
+def run_one(t: str, mkt: str, h: int, with_13f: bool, tf: str = "Günlük", swing_n: int = 5) -> dict:
+    ports = load_portfolios() if with_13f else None
+    try:
+        return signals.analyze_ticker(t, mkt, h, ports, timeframe=tf, swing_n=swing_n)
+    except Exception as e:
+        return {"ticker": t, "error": str(e)}
+
+
+cfg = (market, tuple(tickers), horizon, use_13f, tf, swing_n)
+if run or (sayfa == "Analiz" and "results" not in st.session_state):
+    prog = st.progress(0.0, "Analiz ediliyor…")
+    res = {}
+    for i, t in enumerate(tickers):
+        prog.progress((i + 1) / len(tickers), f"{t} analiz ediliyor ({i + 1}/{len(tickers)})")
+        res[t] = run_one(t, market, horizon, use_13f, tf, swing_n)
+    prog.empty()
+    st.session_state.results = res
+    st.session_state.cfg = cfg
+
+results: dict = st.session_state.get("results", {})
+if sayfa == "Analiz" and st.session_state.get("cfg") != cfg:
+    st.info("Ayarlar değişti — güncellemek için **Taramayı çalıştır**'a basın.")
+
+
+# ---------------- Portföy: elle giriş ----------------
+def elle_portfoy():
+    sonuc = st.container()
+    up = st.session_state.get("pf_up")
+    pf = None
+    if up is not None:
+        try:
+            pf = pd.read_csv(up)
+        except Exception:
+            st.error("Dosya okunamadı.")
+    if pf is None and os.path.exists(PORTFOLIO_FILE):
+        pf = pd.read_csv(PORTFOLIO_FILE)
+    if pf is None and _secret("PORTFOY"):  # web sürümü: kalıcı portföy Secrets'ta saklanır
+        import io
+        lines = [ln.strip() for ln in str(_secret("PORTFOY")).strip().splitlines() if ln.strip()]
+        pf = pd.read_csv(io.StringIO("\n".join(lines)))
+    bos = pf is None or pf.dropna(subset=["Hisse"]).empty
+    if pf is None:
+        pf = pd.DataFrame({"Hisse": pd.Series(dtype=str), "Adet": pd.Series(dtype=float), "Maliyet": pd.Series(dtype=float)})
+    with st.expander("Portföyü düzenle", expanded=bos):
+        st.caption("Midas'taki pozisyonlarınızı buraya girin (Midas'ın herkese açık bir API'si olmadığı için "
+                   "otomatik bağlantı yok).")
+        pf = st.data_editor(pf, num_rows="dynamic", use_container_width=True, key="pf_editor")
+        b1, b2 = st.columns(2)
+        if b1.button("Portföyü kaydet"):
+            pf.to_csv(PORTFOLIO_FILE, index=False)
+            st.success("Kaydedildi. Web sürümünde bu kayıt sunucu yeniden başlayınca silinir; kalıcı olması için "
+                       "dosyayı indirip içeriğini Secrets'taki PORTFOY alanına yapıştırın (KURULUM.md).")
+        b2.download_button("Portföyü indir (CSV)", pf.to_csv(index=False).encode("utf-8"), "portfoy.csv", "text/csv")
+        st.file_uploader("Portföy dosyası yükle (CSV: Hisse, Adet, Maliyet)", type="csv", key="pf_up")
+    out = []
+    for _, row in pf.dropna(subset=["Hisse"]).iterrows():
+        t = str(row["Hisse"]).upper().strip()
+        r = results.get(t) or run_one(t, market, horizon, use_13f, tf, swing_n)
+        if "error" in r:
+            out.append({"Hisse": t, "Öneri": "Veri yok"})
+            continue
+        val = r["price"] * row["Adet"]
+        pnl = (r["price"] / row["Maliyet"] - 1) if row["Maliyet"] else np.nan
+        below_stop = r["risk"] and r["price"] < r["risk"]["stop"]
+        action = {"AL": "Tut / ekleme düşünülebilir", "BEKLE": "Tut", "SAT": "Satış / azaltma düşünülebilir"}[r["signal"]]
+        out.append({"Hisse": t, "Sinyal": r["signal"], "Skor": round(r["score"], 2), "Değer": round(val, 2),
+                    "K/Z": pnl, "Stop": round(r["risk"].get("stop", np.nan), 2) if r["risk"] else np.nan, "Öneri": action})
+    if not out:
+        sonuc.info("Portföyünüz boş. Aşağıdaki tabloya hisse, adet ve maliyet yazın.")
+    if out:
+        o = pd.DataFrame(out)
+        if "Değer" in o:
+            o["Pay"] = o["Değer"] / o["Değer"].sum()
+        sonuc.dataframe(o, hide_index=True, use_container_width=True,
+                     column_config={"K/Z": st.column_config.NumberColumn(format="percent"),
+                                    "Pay": st.column_config.NumberColumn(format="percent")})
+        held = set(o["Hisse"])
+        cands = [summary_row for summary_row in (signals.summary_row(r) for r in results.values())
+                 if summary_row.get("Sinyal") == "AL" and summary_row["Hisse"] not in held]
+        if cands:
+            sonuc.markdown("**Portföyünüzde olmayan AL adayları**")
+            sonuc.dataframe(pd.DataFrame(cands)[["Hisse", "Şirket", "Fiyat", "Skor", "Stop", "Hedef", "Maks. ağırlık"]],
+                         hide_index=True, use_container_width=True,
+                         column_config={"Maks. ağırlık": st.column_config.NumberColumn(format="percent")})
 
 
 # ---------------- Ekstre / fotoğraf ile portföy incelemesi ----------------
@@ -95,14 +260,18 @@ def ekstre_incele(poz: pd.DataFrame, nakit: float):
 
 
 def portfoy_ekrani():
-    st.subheader("💼 Portföyüm")
+    st.subheader("Portföyüm")
     mail_var = bool(_secret("GMAIL_ADRES") and _secret("GMAIL_UYGULAMA_SIFRESI"))
     # Posta kutusuna yalnızca site gerçek bir şifreyle korunuyorsa erişilir
     korumali = bool(_pw) and _pw not in ("BURAYA-SIFRENIZI-YAZIN", "buraya-kendi-sifreniz")
-    kaynak = st.radio("Kaynak", ["📧 E-postam", "📷 Fotoğraf / PDF"], horizontal=True, label_visibility="collapsed",
-                      index=0 if mail_var and korumali else 1)
+    secenek = ["E-postam", "Fotoğraf / PDF", "Elle giriş"]
+    varsayilan = secenek[0 if mail_var and korumali else 2 if os.path.exists(PORTFOLIO_FILE) or _secret("PORTFOY") else 1]
+    kaynak = st.segmented_control("Kaynak", secenek, default=varsayilan, label_visibility="collapsed") or varsayilan
+    if kaynak == "Elle giriş":
+        elle_portfoy()
+        return
     veri, foto = None, False
-    if kaynak.startswith("📧"):
+    if kaynak == "E-postam":
         if not korumali:
             st.warning("E-posta bağlantısı için önce Secrets'ta kendinize ait bir **APP_PASSWORD** belirleyin.")
         elif not mail_var:
@@ -138,11 +307,18 @@ def portfoy_ekrani():
                        "Midas uygulamasından yeni ekstre isteyin ya da tabloyu düzeltin.")
     if foto:
         st.warning("Fotoğraftan okunan rakamlar hatalı olabilir. Devam etmeden aşağıdaki tabloyu kontrol edin.")
+    # Fotoğrafta önce tablo kontrol edilmeli; güvenilir PDF'te sonuç üstte, düzenleme altta
+    ust = None if foto else st.container()
     with st.expander("Pozisyonları düzelt", expanded=foto or not len(veri["poz"])):
         poz = st.data_editor(veri["poz"], num_rows="dynamic", hide_index=True, use_container_width=True, key="ekstre_poz")
         nakit = st.number_input("Nakit (TL)", value=float(veri["nakit"]), min_value=0.0, step=100.0)
     if not len(poz.dropna(subset=["Sembol"])):
         return
+    with ust or st.container():
+        portfoy_sonucu(veri, poz, nakit)
+
+
+def portfoy_sonucu(veri: dict, poz: pd.DataFrame, nakit: float):
     if veri["toplam"]:
         okunan = float(veri["poz"]["Değer"].sum()) + veri["nakit"]
         if abs(okunan / veri["toplam"] - 1) > 0.01:
@@ -159,15 +335,26 @@ def portfoy_ekrani():
     for n in z["notlar"]:
         st.markdown("- " + n)
     st.markdown("#### Hisselerim")
+    kartlar = []
     for r in d[d["Tür"].str.endswith("hissesi")].to_dict("records"):
-        with st.container(border=True):
-            fiyat = f" · {tl(r['Fiyat'])}" if pd.notna(r["Fiyat"]) else ""
-            kz = f" · K/Z %{r['K/Z'] * 100:+.0f}" if pd.notna(r["K/Z"]) else ""
-            st.markdown(f"**{r['Sembol']}**{fiyat}  \n{r['Durum']}{kz}"
-                        + (f" · Pay %{r['Pay'] * 100:.1f}" if pd.notna(r["Pay"]) else ""))
-            if pd.notna(r["Stop"]):
-                kayip = f" (inerse ≈ {tl(r['Stop kaybı'])} TL kayıp)" if pd.notna(r["Stop kaybı"]) else ""
-                st.markdown(f"**Stop:** :red[**{tl(r['Stop'])}**]{kayip}")
+        renk = {"🟢": "km-ok", "🟡": "km-wait", "🔴": "km-bad"}.get(r["Durum"][0], "km-note")
+        notlar = ([f"{'kâr' if r['K/Z'] >= 0 else 'zarar'} %{abs(r['K/Z']) * 100:.0f}"] if pd.notna(r["K/Z"]) else []) + (
+            [f"portföyün %{r['Pay'] * 100:.1f} kadarı".replace(".", ",")] if pd.notna(r["Pay"]) else [])
+        stop = ""
+        if pd.notna(r["Stop"]):
+            kayip = f"{tl(r['Stop kaybı'])} TL" if pd.notna(r["Stop kaybı"]) else "—"
+            stop = (f'<div class="km-box"><div><div class="km-label">Stop</div><div class="km-stop">{tl(r["Stop"])}</div></div>'
+                    f'<div><div class="km-label">Stopta kayıp</div><div>{kayip}</div></div></div>')
+        kartlar.append(
+            f'<div class="km-card"><div class="km-row"><span class="km-name">{html.escape(r["Sembol"])}</span>'
+            f'<span class="km-price">{tl(r["Fiyat"]) if pd.notna(r["Fiyat"]) else "—"}</span></div>'
+            f'<div style="margin-top:8px"><span class="km-pill {renk}">{r["Durum"].lstrip("🟢🟡🔴 ")}</span></div>'
+            f'{stop}<div class="km-note" style="margin-top:8px">{" · ".join(notlar)}</div></div>')
+    if kartlar:
+        st.markdown(f'<div class="km-grid">{"".join(kartlar)}</div>', unsafe_allow_html=True)
+        st.write("")
+    else:
+        st.caption("Hisse yok.")
     diger = d[~d["Tür"].str.endswith("hissesi")]
     if len(diger):
         st.markdown("#### Fonlar ve diğerleri")
@@ -179,80 +366,13 @@ def portfoy_ekrani():
     st.caption("Bunlar kurallara dayalı otomatik gözlemlerdir, yatırım tavsiyesi değildir.")
 
 
-gorunum = st.radio("Görünüm", ["☀️ Sabah özeti", "💼 Portföyüm", "Detaylı analiz"], horizontal=True, label_visibility="collapsed")
-if gorunum != "Detaylı analiz":
-    if gorunum.startswith("💼"):
-        portfoy_ekrani()
-    else:
-        sabah_ozeti()
+if sayfa == "Portföyüm":
+    portfoy_ekrani()
     st.stop()
 
-st.warning(
-    "Bu uygulama bir **karar destek aracıdır**, yatırım tavsiyesi değildir. Olasılıklar geçmiş verinin "
-    "istatistiksel özetidir; gelecek geçmişi tekrar etmek zorunda değildir. Emirleri Midas'ta kendiniz verin, "
-    "**Model testi** sekmesinde modelin o hissede gerçekten işe yarayıp yaramadığına mutlaka bakın.",
-    icon="⚠️",
-)
-
-# ---------------- Kenar çubuğu ----------------
-with st.sidebar:
-    st.header("Ayarlar")
-    market = st.radio("Piyasa", ["BIST", "ABD"], horizontal=True)
-    default = ", ".join(BIST_DEFAULT if market == "BIST" else US_DEFAULT)
-    tickers_txt = st.text_area("Taranacak hisseler (virgülle)", default, height=140, key=f"tick_{market}")
-    horizon = st.select_slider("Tahmin ufku (işlem günü)", [5, 10, 20, 60, 120], value=20)
-    use_13f = market == "ABD" and st.checkbox(
-        "Ünlü fonların 13F portföylerini kullan", value=True,
-        help="Berkshire, Pershing Square, Appaloosa vb. fonların SEC'e bildirdiği son portföyler (haftada bir yenilenir).")
-    st.markdown("**Grafik yapısı (CHoCH / BOS)**")
-    tf = st.radio("Zaman dilimi", ["Günlük", "Haftalık"], horizontal=True)
-    swing_n = st.select_slider("Swing büyüklüğü (mum)", [2, 3, 5, 8, 10], value=5 if tf == "Günlük" else 3,
-                               help="Bir tepe/dip sayılması için sağında ve solunda kaç mumdan yüksek/alçak olmalı. "
-                                    "Küçük değer = daha çok ve daha gürültülü sinyal; büyük değer = daha az ama daha önemli kırılımlar.")
-    run = st.button("Taramayı çalıştır", type="primary", use_container_width=True)
-    st.caption("Fiyatlar 6 saat, bilançolar 24 saat önbelleklenir. Veri: Yahoo Finance, SEC EDGAR.")
-
-tickers = [t.strip().upper() for t in tickers_txt.replace("\n", ",").split(",") if t.strip()]
-
-
-@st.cache_data(ttl=3600 * 24 * 7, show_spinner=False)
-def load_portfolios() -> dict:
-    out = {}
-    for fund, cik in gurus.SUPERINVESTORS.items():
-        try:
-            out[fund] = gurus.latest_13f(cik)
-        except Exception as e:  # ağ / SEC hatası
-            out[fund] = {"date": None, "holdings": {}, "error": str(e)}
-    return out
-
-
-@st.cache_data(ttl=3600 * 6, show_spinner=False)
-def run_one(t: str, mkt: str, h: int, with_13f: bool, tf: str = "Günlük", swing_n: int = 5) -> dict:
-    ports = load_portfolios() if with_13f else None
-    try:
-        return signals.analyze_ticker(t, mkt, h, ports, timeframe=tf, swing_n=swing_n)
-    except Exception as e:
-        return {"ticker": t, "error": str(e)}
-
-
-cfg = (market, tuple(tickers), horizon, use_13f, tf, swing_n)
-if run or "results" not in st.session_state:
-    prog = st.progress(0.0, "Analiz ediliyor…")
-    res = {}
-    for i, t in enumerate(tickers):
-        prog.progress((i + 1) / len(tickers), f"{t} analiz ediliyor ({i + 1}/{len(tickers)})")
-        res[t] = run_one(t, market, horizon, use_13f, tf, swing_n)
-    prog.empty()
-    st.session_state.results = res
-    st.session_state.cfg = cfg
-
-results: dict = st.session_state.get("results", {})
-if st.session_state.get("cfg") != cfg:
-    st.info("Ayarlar değişti — güncellemek için **Taramayı çalıştır**'a basın.")
-
-tab_scan, tab_struct, tab_detail, tab_pf, tab_test, tab_guru, tab_help = st.tabs(
-    ["📊 Sinyaller", "📈 Yapı kırılımları", "🔎 Hisse detayı", "💼 Portföyüm", "🧪 Model testi",
-     "🧠 Ünlü yatırımcılar", "❓ Nasıl çalışır"])
+tab_scan, tab_detail, tab_struct, tab_more = st.tabs(["Sinyaller", "Hisse", "Grafik kırılımları", "Daha fazla"])
+with tab_more:
+    tab_help, tab_test, tab_guru = st.tabs(["Nasıl çalışır", "Model testi", "Ünlü yatırımcılar"])
 
 # ---------------- Yapı kırılımları (CHoCH / BOS) ----------------
 with tab_struct:
@@ -322,12 +442,12 @@ with tab_struct:
         shi = [i for i in S["st"]["sh"] if i >= start_i]
         sli = [i for i in S["st"]["sl"] if i >= start_i]
         fig.add_scatter(x=spx.index[shi], y=spx["High"].iloc[shi] * 1.01, mode="markers", name="Swing tepe",
-                        marker=dict(symbol="triangle-down", size=7, color="#8250df"))
+                        marker=dict(symbol="triangle-down", size=7, color="#a78bfa"))
         fig.add_scatter(x=spx.index[sli], y=spx["Low"].iloc[sli] * 0.99, mode="markers", name="Swing dip",
-                        marker=dict(symbol="triangle-up", size=7, color="#bf8700"))
+                        marker=dict(symbol="triangle-up", size=7, color="#fbbf24"))
         if not ev.empty:
             for _, e in ev[ev["i"] >= start_i].iterrows():
-                color = "#1a7f37" if e["yon"] == "yukarı" else "#cf222e"
+                color = "#4ade80" if e["yon"] == "yukarı" else "#f87171"
                 x0 = spx.index[int(e["swing_i"])] if int(e["swing_i"]) >= start_i else view.index[0]
                 fig.add_shape(type="line", x0=x0, x1=e["tarih"], y0=e["seviye"], y1=e["seviye"],
                               line=dict(color=color, width=1.5, dash="solid" if e["tur"] == "CHoCH" else "dot"))
@@ -352,12 +472,13 @@ with tab_scan:
     rows = [signals.summary_row(r) for r in results.values()]
     if rows:
         df = pd.DataFrame(rows).sort_values("Skor", ascending=False, na_position="last")
-        c1, c2, c3 = st.columns(3)
-        c1.metric("AL", int((df["Sinyal"] == "AL").sum()))
-        c2.metric("BEKLE", int((df["Sinyal"] == "BEKLE").sum()))
-        c3.metric("SAT", int((df["Sinyal"] == "SAT").sum()))
+        say = df["Sinyal"].value_counts()
+        st.markdown(" ".join(f'<span class="km-pill" style="color:{SIGNAL_COLORS[k]};background:{SIGNAL_COLORS[k]}20">'
+                             f'{k} {say.get(k, 0)}</span>' for k in ("AL", "BEKLE", "SAT")), unsafe_allow_html=True)
+        sade = ["Hisse", "Fiyat", "Sinyal", "Skor", "Stop", "Hedef"]
+        goster = df if st.toggle("Tüm sütunlar") else df[[c for c in sade if c in df]]
         st.dataframe(
-            df.style.map(lambda v: f"color:{SIGNAL_COLORS.get(v, 'inherit')};font-weight:600", subset=["Sinyal"]),
+            goster.style.map(lambda v: f"color:{SIGNAL_COLORS.get(v, 'inherit')};font-weight:600", subset=["Sinyal"]),
             use_container_width=True, hide_index=True,
             column_config={
                 "Fiyat": st.column_config.NumberColumn(format="%.2f"),
@@ -405,8 +526,8 @@ with tab_detail:
         fig.add_scatter(x=px.index, y=px["Close"].rolling(50).mean(), name="50G ort.", line=dict(width=1, dash="dot"))
         fig.add_scatter(x=px.index, y=r["px"]["Close"].rolling(200).mean().iloc[-750:], name="200G ort.", line=dict(width=1, dash="dash"))
         if r["risk"]:
-            fig.add_hline(y=r["risk"]["stop"], line_color="#cf222e", annotation_text="stop")
-            fig.add_hline(y=r["risk"]["target"], line_color="#1a7f37", annotation_text="hedef")
+            fig.add_hline(y=r["risk"]["stop"], line_color="#f87171", annotation_text="stop")
+            fig.add_hline(y=r["risk"]["target"], line_color="#4ade80", annotation_text="hedef")
         fig.update_layout(height=380, margin=dict(l=0, r=0, t=30, b=0), title="Son 3 yıl", legend=dict(orientation="h"))
         st.plotly_chart(fig, use_container_width=True)
 
@@ -418,7 +539,7 @@ with tab_detail:
             for d in p["analogs"]["tarih"]:
                 i = close.index.get_loc(d)
                 path = close.iloc[i:i + h + 1].to_numpy() / close.iloc[i] - 1
-                fan.add_scatter(y=path, mode="lines", line=dict(width=1, color="#1a7f37" if path[-1] > 0 else "#cf222e"),
+                fan.add_scatter(y=path, mode="lines", line=dict(width=1, color="#4ade80" if path[-1] > 0 else "#f87171"),
                                 opacity=0.45, showlegend=False, hovertext=str(d.date()))
             fan.update_layout(height=320, margin=dict(l=0, r=0, t=10, b=0), xaxis_title="gün", yaxis_tickformat=".0%")
             st.plotly_chart(fan, use_container_width=True)
@@ -457,61 +578,6 @@ with tab_detail:
         if r["holders"]:
             st.success("Son 13F bildirimlerinde bu hisseyi tutan fonlar: " +
                        ", ".join(f"{f} (portföyün %{w * 100:.1f}'i)" for f, w in r["holders"]))
-
-# ---------------- Portföy ----------------
-with tab_pf:
-    st.caption("Midas'taki pozisyonlarınızı buraya girin (Midas'ın herkese açık bir API'si olmadığı için "
-               "otomatik bağlantı yok).")
-    up = st.file_uploader("Portföy dosyası yükle (CSV: Hisse, Adet, Maliyet)", type="csv")
-    pf = None
-    if up is not None:
-        try:
-            pf = pd.read_csv(up)
-        except Exception:
-            st.error("Dosya okunamadı.")
-    if pf is None and os.path.exists(PORTFOLIO_FILE):
-        pf = pd.read_csv(PORTFOLIO_FILE)
-    if pf is None and _secret("PORTFOY"):  # web sürümü: kalıcı portföy Secrets'ta saklanır
-        import io
-        lines = [ln.strip() for ln in str(_secret("PORTFOY")).strip().splitlines() if ln.strip()]
-        pf = pd.read_csv(io.StringIO("\n".join(lines)))
-    if pf is None:
-        pf = pd.DataFrame({"Hisse": pd.Series(dtype=str), "Adet": pd.Series(dtype=float), "Maliyet": pd.Series(dtype=float)})
-    pf = st.data_editor(pf, num_rows="dynamic", use_container_width=True, key="pf_editor")
-    b1, b2 = st.columns(2)
-    if b1.button("Portföyü kaydet"):
-        pf.to_csv(PORTFOLIO_FILE, index=False)
-        st.success("Kaydedildi. Web sürümünde bu kayıt sunucu yeniden başlayınca silinir; kalıcı olması için "
-                   "dosyayı indirip içeriğini Secrets'taki PORTFOY alanına yapıştırın (KURULUM.md).")
-    b2.download_button("Portföyü indir (CSV)", pf.to_csv(index=False).encode("utf-8"), "portfoy.csv", "text/csv")
-    out = []
-    for _, row in pf.dropna(subset=["Hisse"]).iterrows():
-        t = str(row["Hisse"]).upper().strip()
-        r = results.get(t) or run_one(t, market, horizon, use_13f, tf, swing_n)
-        if "error" in r:
-            out.append({"Hisse": t, "Öneri": "Veri yok"})
-            continue
-        val = r["price"] * row["Adet"]
-        pnl = (r["price"] / row["Maliyet"] - 1) if row["Maliyet"] else np.nan
-        below_stop = r["risk"] and r["price"] < r["risk"]["stop"]
-        action = {"AL": "Tut / ekleme düşünülebilir", "BEKLE": "Tut", "SAT": "Satış / azaltma düşünülebilir"}[r["signal"]]
-        out.append({"Hisse": t, "Sinyal": r["signal"], "Skor": round(r["score"], 2), "Değer": round(val, 2),
-                    "K/Z": pnl, "Stop": round(r["risk"].get("stop", np.nan), 2) if r["risk"] else np.nan, "Öneri": action})
-    if out:
-        o = pd.DataFrame(out)
-        if "Değer" in o:
-            o["Pay"] = o["Değer"] / o["Değer"].sum()
-        st.dataframe(o, hide_index=True, use_container_width=True,
-                     column_config={"K/Z": st.column_config.NumberColumn(format="percent"),
-                                    "Pay": st.column_config.NumberColumn(format="percent")})
-        held = set(o["Hisse"])
-        cands = [summary_row for summary_row in (signals.summary_row(r) for r in results.values())
-                 if summary_row.get("Sinyal") == "AL" and summary_row["Hisse"] not in held]
-        if cands:
-            st.markdown("**Portföyünüzde olmayan AL adayları**")
-            st.dataframe(pd.DataFrame(cands)[["Hisse", "Şirket", "Fiyat", "Skor", "Stop", "Hedef", "Maks. ağırlık"]],
-                         hide_index=True, use_container_width=True,
-                         column_config={"Maks. ağırlık": st.column_config.NumberColumn(format="percent")})
 
 # ---------------- Model testi ----------------
 with tab_test:
