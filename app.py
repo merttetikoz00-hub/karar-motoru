@@ -9,6 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import gurus
+import seviyeler
 import signals
 from data import BIST_DEFAULT, US_DEFAULT
 
@@ -37,6 +38,45 @@ if _pw and not st.session_state.get("authed"):
             st.error("Şifre yanlış.")
     st.stop()
 SIGNAL_COLORS = {"AL": "#1a7f37", "SAT": "#cf222e", "BEKLE": "#9a6700", "VERİ YOK": "#6e7781"}
+
+
+# ---------------- Sabah özeti (telefon için; uzun taramayı beklemeden açılır) ----------------
+@st.cache_data(ttl=1800, show_spinner="Güncel fiyatlar alınıyor…")
+def sabah_taramasi():
+    return seviyeler.tara()
+
+
+def sabah_ozeti():
+    st.subheader("☀️ BIST alış ve stop seviyeleri")
+    adaylar, eksik, tarih = sabah_taramasi()
+    if tarih is None:
+        st.error("Fiyatlar alınamadı. Birkaç dakika sonra **Yenile**'ye basın.")
+    else:
+        st.caption(f"{tarih:%d.%m.%Y} kapanışına göre · {len(BIST_DEFAULT) - len(eksik)} hisse tarandı")
+        if not adaylar:
+            st.info("Şu an grafik AL sinyali veren hisse yok.")
+    tl = lambda v: f"{v:,.2f}".replace(",", " ").replace(".", ",")
+    for r in adaylar:
+        with st.container(border=True):
+            uzak = (r["fiyat"] / r["alis_ust"] - 1) * 100
+            durum = "🟢 Alış bölgesinde" if r["bolgede"] else f"🟡 Bölgenin %{uzak:.0f} üstünde, geri çekilme bekle"
+            gun = "son kapanışta" if r["gun"] == 0 else f"{r['gun']} işlem günü önce"
+            st.markdown(f"#### {r['hisse']} · {tl(r['fiyat'])} TL\n{durum}")
+            st.markdown(f"**Alış:** {tl(r['alis_alt'])} – {tl(r['alis_ust'])}  \n"
+                        f"**Stop:** :red[**{tl(r['stop'])}**] (risk %{r['risk%']:.0f})")
+            st.caption(f"{r['olay'].split()[-1]}, {gun}" + ("" if r["ma200_ustu"] else " · ⚠️ 200 günlük ortalamanın altında"))
+    if tarih is not None and eksik:
+        st.caption("Verisi alınamayan: " + ", ".join(eksik))
+    if st.button("Yenile", use_container_width=True):
+        sabah_taramasi.clear()
+        st.rerun()
+    st.caption("Yatırım tavsiyesi değildir. 8 yıllık testte bu sinyaller, aynı hisselere rastgele günde girmekten "
+               "anlamlı biçimde iyi sonuç vermedi. Seviyeleri risk sınırlamak için kullanın.")
+
+
+if st.radio("Görünüm", ["☀️ Sabah özeti", "Detaylı analiz"], horizontal=True, label_visibility="collapsed") != "Detaylı analiz":
+    sabah_ozeti()
+    st.stop()
 
 st.warning(
     "Bu uygulama bir **karar destek aracıdır**, yatırım tavsiyesi değildir. Olasılıklar geçmiş verinin "
